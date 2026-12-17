@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>教師端｜機關王練習紀錄</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <span class="logo">⚙️</span>
+  <div>
+    <h1>機關王練習紀錄</h1>
+    <div class="sub">教師端</div>
+  </div>
+  <span class="spacer"></span>
+  <button class="btn ghost sm" id="btn-logout" hidden>登出</button>
+</header>
+
+<main>
+  <!-- 登入 -->
+  <section id="view-login" hidden>
+    <div class="card login-card">
+      <h2 style="justify-content:center">🔒 教師登入</h2>
+      <form id="login-form">
+        <label class="field">
+          <span class="lbl">教師密碼</span>
+          <input type="password" id="login-pw" autocomplete="current-password" required>
+        </label>
+        <p class="form-msg" id="login-msg"></p>
+        <button class="btn primary big" type="submit" style="width:100%">登入</button>
+      </form>
+    </div>
+  </section>
+
+  <section id="view-app" hidden>
+    <nav class="tabs">
+      <button data-tab="records" class="on">📋 所有紀錄</button>
+      <button data-tab="stats">🏆 圖表與排行</button>
+      <button data-tab="groups">👥 組別與選手</button>
+    </nav>
+
+    <!-- 所有紀錄 -->
+    <div id="tab-records" class="card">
+      <h2>📋 所有紀錄 <span class="tag" id="rec-count"></span></h2>
+      <div class="toolbar">
+        <label class="field"><span class="lbl">組別</span><select id="f-group"></select></label>
+        <label class="field"><span class="lbl">項目</span>
+          <select id="f-type"><option value="">全部</option><option value="car">🚗 車子</option><option value="thrower">🎯 投擲器</option></select>
+        </label>
+        <label class="field"><span class="lbl">從</span><input type="date" id="f-from"></label>
+        <label class="field"><span class="lbl">到</span><input type="date" id="f-to"></label>
+        <div class="actions">
+          <button class="btn ghost" id="btn-refresh">🔄 重新整理</button>
+          <button class="btn accent" id="btn-csv">⬇ 匯出 Excel (CSV)</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>日期</th><th>組別</th><th>項目</th><th class="num">製作時間</th><th class="num">重量 (g)</th>
+            <th class="num">運完 10 顆時間</th><th class="num">成功運送</th><th class="num">投擲分數</th><th></th>
+          </tr></thead>
+          <tbody id="rec-body"></tbody>
+        </table>
+      </div>
+      <p class="hint">匯出的檔案只包含目前篩選出來的紀錄，可直接用 Excel 開啟。運送時間格式：分:秒:毫秒。</p>
+    </div>
+
+    <!-- 圖表與排行 -->
+    <div id="tab-stats" hidden>
+      <div class="card">
+        <h2>🚗 車子排行 <span class="tag">依「10 顆全部成功」的最快時間排序</span></h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>名次</th><th>組別</th><th class="num">最快時間（10 顆全成功）</th><th class="num">平均運送時間</th><th class="num">最多成功運送</th><th class="num">平均成功運送</th><th class="num">練習次數</th></tr></thead>
+          <tbody id="rank-car"></tbody>
+        </table></div>
+      </div>
+      <div class="card">
+        <h2>🎯 投擲器排行 <span class="tag">依最高分排序</span></h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>名次</th><th>組別</th><th class="num">最高分</th><th class="num">平均分</th><th class="num">最近一次</th><th class="num">練習次數</th></tr></thead>
+          <tbody id="rank-thrower"></tbody>
+        </table></div>
+      </div>
+      <div class="card">
+        <h2>📈 各組進步圖</h2>
+        <div class="toolbar">
+          <label class="field" style="max-width:300px"><span class="lbl">顯示項目</span>
+            <select id="chart-metric">
+              <option value="transportMs">🚗 運完 10 顆時間（每天最快）</option>
+              <option value="delivered">🚗 成功運送數（每天最多）</option>
+              <option value="throwScore">🎯 投擲分數（每天最高）</option>
+              <option value="buildSec">製作時間（每天平均）</option>
+              <option value="weight">重量（每天平均）</option>
+            </select>
+          </label>
+        </div>
+        <div class="chart-box"><canvas id="chart"></canvas></div>
+        <p class="hint" id="chart-hint"></p>
+      </div>
+    </div>
+
+    <!-- 組別管理 -->
+    <div id="tab-groups" hidden>
+      <div class="card">
+        <h2>➕ 新增組別</h2>
+        <form id="add-group" class="g-row" style="border:none;padding:0">
+          <label class="field"><span class="lbl">組名</span><input type="text" name="name" placeholder="例如：第一組、閃電隊" required maxlength="20"></label>
+          <label class="field"><span class="lbl">選手名單（用逗號或換行分開）</span><textarea name="members" rows="1" placeholder="王小明, 李小華"></textarea></label>
+          <div class="field"><span class="lbl">組別密碼（4 位數字）</span>
+            <div class="pin-input"><input type="text" name="pin" maxlength="4" inputmode="numeric" pattern="\d{4}"><button type="button" class="btn ghost sm dice" title="隨機產生">🎲</button></div>
+          </div>
+          <div class="row-actions"><button class="btn primary" type="submit">新增</button></div>
+        </form>
+      </div>
+      <div class="card">
+        <h2>👥 目前組別 <span class="tag">修改後按「儲存」；改密碼後，學生要用新密碼重新進入</span></h2>
+        <div class="g-list" id="g-list"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+import {
+  auth, db, signInWithEmailAndPassword, onAuthStateChanged, signOut, TEACHER_EMAIL,
+  collection, doc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch,
+  TYPE_LABEL, fmtBuild, fmtTransport, fmtNum, esc, toast, errMsg, sortRecords, sortGroups,
+  mountRecordForm, openModal, confirmBox, tsMillis, pad
+} from "./lib.js";
+
+const $ = (s) => document.querySelector(s);
+let groups = [];        // {id,name,members,order,pin}
+let records = [];
+let chart = null;
+let loaded = false;
+
+// ---------- 登入 ----------
+onAuthStateChanged(auth, (user) => {
+  const ok = user && user.email && user.email.toLowerCase() === TEACHER_EMAIL.toLowerCase();
+  $("#view-login").hidden = ok;
+  $("#view-app").hidden = !ok;
+  $("#btn-logout").hidden = !ok;
+  if (ok && !loaded) { loaded = true; loadAll(); }
+  if (!ok) { loaded = false; setTimeout(() => $("#login-pw").focus(), 50); }
+});
+
+$("#login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = $("#login-msg");
+  msg.textContent = "登入中…";
+  try {
+    await signInWithEmailAndPassword(auth, TEACHER_EMAIL, $("#login-pw").value);
+    $("#login-pw").value = "";
+    msg.textContent = "";
+  } catch (err) {
+    const c = err?.code || "";
+    msg.textContent = c.includes("too-many") ? "嘗試太多次，請稍後再試" :
+      (c.includes("password") || c.includes("credential") || c.includes("user-not-found")) ? "密碼錯誤" : errMsg(err);
+  }
+});
+$("#btn-logout").addEventListener("click", () => signOut(auth));
+
+// ---------- 分頁 ----------
+document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  for (const t of ["records", "stats", "groups"]) $("#tab-" + t).hidden = t !== b.dataset.tab;
+  if (b.dataset.tab === "stats") renderStats();
+}));
+
+// ---------- 讀取 ----------
+async function loadAll() {
+  try {
+    const [gs, ps, rs] = await Promise.all([
+      getDocs(collection(db, "groups")),
+      getDocs(collection(db, "groupPins")),
+      getDocs(collection(db, "records"))
+    ]);
+    const pins = Object.fromEntries(ps.docs.map((d) => [d.id, d.data().pin]));
+    groups = sortGroups(gs.docs.map((d) => ({ id: d.id, ...d.data(), pin: pins[d.id] || "" })));
+    records = rs.docs.map((d) => ({ id: d.id, ...d.data() }));
+  } catch (e) { toast(errMsg(e), "err"); }
+  renderGroupFilter();
+  renderRecords();
+  renderGroups();
+  if (!$("#tab-stats").hidden) renderStats();
+}
+$("#btn-refresh").addEventListener("click", async () => { await loadAll(); toast("已更新"); });
+
+const gName = (id, fallback) => groups.find((g) => g.id === id)?.name || (fallback ? fallback + "（已刪除）" : "（已刪除的組別）");
+
+// ---------- 所有紀錄 ----------
+function renderGroupFilter() {
+  const sel = $("#f-group"), keep = sel.value;
+  sel.innerHTML = `<option value="">全部組別</option>` + groups.map((g) => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join("");
+  sel.value = groups.some((g) => g.id === keep) ? keep : "";
+}
+function filtered() {
+  const g = $("#f-group").value, t = $("#f-type").value, from = $("#f-from").value, to = $("#f-to").value;
+  return sortRecords(records.filter((r) =>
+    (!g || r.groupId === g) && (!t || r.type === t) && (!from || r.date >= from) && (!to || r.date <= to)));
+}
+function renderRecords() {
+  const list = filtered();
+  $("#rec-count").textContent = `顯示 ${list.length} 筆／共 ${records.length} 筆`;
+  $("#rec-body").innerHTML = list.length ? list.map((r) => `
+    <tr>
+      <td>${esc(r.date)}</td>
+      <td>${esc(gName(r.groupId, r.groupName))}</td>
+      <td><span class="pill ${r.type}">${TYPE_LABEL[r.type] || ""}</span></td>
+      <td class="num">${fmtBuild(r.buildSec)}</td>
+      <td class="num">${fmtNum(r.weight)}</td>
+      <td class="num">${r.type === "car" ? fmtTransport(r.transportMs) : "—"}</td>
+      <td class="num">${r.type === "car" ? r.delivered + " / 10" : "—"}</td>
+      <td class="num">${r.type === "thrower" ? fmtNum(r.throwScore) : "—"}</td>
+      <td><button class="btn link" data-edit="${esc(r.id)}">編輯</button><button class="btn link red" data-del="${esc(r.id)}">刪除</button></td>
+    </tr>`).join("") : `<tr><td colspan="9" class="empty">沒有符合條件的紀錄</td></tr>`;
+}
+["#f-group", "#f-type", "#f-from", "#f-to"].forEach((s) => $(s).addEventListener("change", renderRecords));
+
+$("#rec-body").addEventListener("click", async (e) => {
+  const ed = e.target.closest("[data-edit]"), dl = e.target.closest("[data-del]");
+  if (ed) editRecord(records.find((r) => r.id === ed.dataset.edit));
+  if (dl) {
+    const r = records.find((x) => x.id === dl.dataset.del);
+    if (!(await confirmBox(`確定刪除 ${r.date}「${gName(r.groupId, r.groupName)}」的${TYPE_LABEL[r.type]}紀錄嗎？刪除後無法復原。`))) return;
+    try {
+      await deleteDoc(doc(db, "records", r.id));
+      records = records.filter((x) => x.id !== r.id);
+      renderRecords(); toast("已刪除");
+    } catch (err) { toast(errMsg(err), "err"); }
+  }
+});
+
+function editRecord(r) {
+  openModal(`編輯紀錄｜${gName(r.groupId, r.groupName)}`, (body, close) => {
+    const ctl = mountRecordForm(body, {
+      initial: r, submitLabel: "儲存修改",
+      onSubmit: async (data) => {
+        try {
+          await updateDoc(doc(db, "records", r.id), data);
+          Object.assign(r, data);
+          close(); renderRecords(); toast("已儲存");
+        } catch (err) { toast(errMsg(err), "err"); }
+      }
+    });
+  });
+}
+
+// ---------- 匯出 CSV ----------
+$("#btn-csv").addEventListener("click", () => {
+  const list = filtered();
+  if (!list.length) { toast("沒有可匯出的紀錄", "err"); return; }
+  const head = ["日期", "組別", "選手", "項目", "製作時間", "製作時間(秒)", "重量(公克)", "運完10顆時間(分:秒:毫秒)", "運完10顆時間(毫秒)", "成功運送(顆)", "投擲分數", "填寫時間"];
+  const rows = list.map((r) => {
+    const g = groups.find((x) => x.id === r.groupId);
+    const ct = new Date(tsMillis(r.createdAt));
+    return [
+      r.date, gName(r.groupId, r.groupName), (g?.members || []).join("、"), TYPE_LABEL[r.type],
+      fmtBuild(r.buildSec), r.buildSec, r.weight,
+      r.type === "car" ? fmtTransport(r.transportMs) : "", r.type === "car" ? r.transportMs : "",
+      r.type === "car" ? r.delivered : "", r.type === "thrower" ? r.throwScore : "",
+      `${ct.getFullYear()}-${pad(ct.getMonth() + 1)}-${pad(ct.getDate())} ${pad(ct.getHours())}:${pad(ct.getMinutes())}`
+    ];
+  });
+  // 「分:秒:毫秒」前面加 ="..." 讓 Excel 不會自動轉成時間
+  const cell = (v, i, isHead) => {
+    let s = String(v ?? "");
+    if (!isHead && i === 7 && s) return `="${s}"`;
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const csv = "\ufeff" + [head, ...rows].map((row, r) => row.map((v, i) => cell(v, i, r === 0)).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const d = new Date();
+  a.download = `機關王練習紀錄_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+
+// ---------- 圖表與排行 ----------
+const avg = (a) => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
+const rankCell = (i) => `<span class="rank r${i + 1}">${i < 3 ? ["🥇", "🥈", "🥉"][i] : i + 1}</span>`;
+
+function renderStats() {
+  const ids = [...new Set([...groups.map((g) => g.id), ...records.map((r) => r.groupId)])];
+  // 車子
+  const car = ids.map((id) => {
+    const rs = records.filter((r) => r.groupId === id && r.type === "car");
+    const full = rs.filter((r) => r.delivered === 10).map((r) => r.transportMs);
+    const rec = records.find((r) => r.groupId === id);
+    return {
+      name: gName(id, rec?.groupName), n: rs.length,
+      best: full.length ? Math.min(...full) : null,
+      avgT: avg(rs.map((r) => r.transportMs)),
+      maxD: rs.length ? Math.max(...rs.map((r) => r.delivered)) : null,
+      avgD: avg(rs.map((r) => r.delivered))
+    };
+  }).filter((x) => x.n).sort((a, b) => (a.best ?? Infinity) - (b.best ?? Infinity) || (b.maxD ?? 0) - (a.maxD ?? 0));
+  $("#rank-car").innerHTML = car.length ? car.map((x, i) => `<tr>
+    <td>${x.best != null ? rankCell(i) : "—"}</td><td>${esc(x.name)}</td>
+    <td class="num">${x.best != null ? fmtTransport(x.best) : "尚未全部成功"}</td>
+    <td class="num">${fmtTransport(Math.round(x.avgT))}</td>
+    <td class="num">${x.maxD} 顆</td><td class="num">${x.avgD.toFixed(1)} 顆</td><td class="num">${x.n}</td></tr>`).join("")
+    : `<tr><td colspan="7" class="empty">還沒有車子的紀錄</td></tr>`;
+
+  // 投擲器
+  const th = ids.map((id) => {
+    const rs = sortRecords(records.filter((r) => r.groupId === id && r.type === "thrower"));
+    const rec = records.find((r) => r.groupId === id);
+    return {
+      name: gName(id, rec?.groupName), n: rs.length,
+      max: rs.length ? Math.max(...rs.map((r) => r.throwScore)) : null,
+      avg: avg(rs.map((r) => r.throwScore)), last: rs[0]?.throwScore
+    };
+  }).filter((x) => x.n).sort((a, b) => b.max - a.max || b.avg - a.avg);
+  $("#rank-thrower").innerHTML = th.length ? th.map((x, i) => `<tr>
+    <td>${rankCell(i)}</td><td>${esc(x.name)}</td>
+    <td class="num">${x.max}</td><td class="num">${(Math.round(x.avg * 10) / 10)}</td><td class="num">${fmtNum(x.last)}</td><td class="num">${x.n}</td></tr>`).join("")
+    : `<tr><td colspan="6" class="empty">還沒有投擲器的紀錄</td></tr>`;
+
+  drawChart(ids);
+}
+
+const PALETTE = ["#1f4fd1", "#f77f00", "#138a4a", "#d62828", "#7b2cbf", "#0096c7", "#b5838d", "#606c38", "#e09f3e", "#3a0ca3"];
+function drawChart(ids) {
+  ids = ids || [...new Set([...groups.map((g) => g.id), ...records.map((r) => r.groupId)])];
+  const metric = $("#chart-metric").value;
+  const hint = $("#chart-hint");
+  if (!window.Chart) { hint.textContent = "圖表載入失敗（請檢查網路）"; return; }
+  const typeFilter = { transportMs: "car", delivered: "car", throwScore: "thrower" }[metric];
+  const pool = records.filter((r) => r[metric] != null && (!typeFilter || r.type === typeFilter));
+  const dates = [...new Set(pool.map((r) => r.date))].sort();
+  const agg = (vals) => metric === "transportMs" ? Math.min(...vals) : (metric === "delivered" || metric === "throwScore") ? Math.max(...vals) : avg(vals);
+  const conv = (v) => metric === "transportMs" ? v / 1000 : metric === "buildSec" ? v / 60 : v;
+  const datasets = ids.map((id, i) => {
+    const rs = pool.filter((r) => r.groupId === id);
+    if (!rs.length) return null;
+    const rec = records.find((r) => r.groupId === id);
+    const c = PALETTE[i % PALETTE.length];
+    return {
+      label: gName(id, rec?.groupName), borderColor: c, backgroundColor: c, tension: .25, spanGaps: true, pointRadius: 4,
+      data: dates.map((d) => { const v = rs.filter((r) => r.date === d).map((r) => r[metric]); return v.length ? Math.round(conv(agg(v)) * 1000) / 1000 : null; })
+    };
+  }).filter(Boolean);
+  const unit = { transportMs: "秒（越低越好）", delivered: "顆", throwScore: "分", buildSec: "分鐘", weight: "公克" }[metric];
+  hint.textContent = pool.length ? `縱軸單位：${unit}` : "這個項目還沒有紀錄。";
+  if (chart) chart.destroy();
+  chart = new Chart($("#chart"), {
+    type: "line",
+    data: { labels: dates.map((d) => d.slice(5).replace("-", "/")), datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      scales: { y: { beginAtZero: metric === "delivered", ...(metric === "delivered" ? { max: 10 } : {}) } },
+      plugins: { tooltip: { callbacks: { label: (it) => metric === "transportMs"
+        ? `${it.dataset.label}：${fmtTransport(Math.round(it.raw * 1000))}`
+        : `${it.dataset.label}：${it.raw}` } } }
+    }
+  });
+}
+$("#chart-metric").addEventListener("change", () => drawChart());
+
+// ---------- 組別管理 ----------
+const randPin = () => pad(Math.floor(Math.random() * 10000), 4);
+const parseMembers = (s) => s.split(/[,，、\n]+/).map((x) => x.trim()).filter(Boolean);
+
+function renderGroups() {
+  const box = $("#g-list");
+  if (!groups.length) { box.innerHTML = `<div class="empty">還沒有組別，請在上方新增。</div>`; return; }
+  box.innerHTML = groups.map((g, i) => `
+    <div class="g-row" data-id="${esc(g.id)}">
+      <label class="field"><span class="lbl">組名</span><input type="text" name="name" value="${esc(g.name)}" maxlength="20"></label>
+      <label class="field"><span class="lbl">選手名單</span><textarea name="members" rows="1">${esc((g.members || []).join(", "))}</textarea></label>
+      <div class="field"><span class="lbl">組別密碼</span>
+        <div class="pin-input"><input type="text" name="pin" maxlength="4" inputmode="numeric" value="${esc(g.pin)}"><button type="button" class="btn ghost sm dice" title="隨機產生">🎲</button></div>
+      </div>
+      <div class="row-actions">
+        <button class="btn ghost sm" data-move="-1" ${i === 0 ? "disabled" : ""} title="往前">▲</button>
+        <button class="btn ghost sm" data-move="1" ${i === groups.length - 1 ? "disabled" : ""} title="往後">▼</button>
+        <button class="btn primary sm" data-save>儲存</button>
+        <button class="btn danger sm" data-remove>刪除</button>
+      </div>
+    </div>`).join("");
+}
+
+document.addEventListener("click", (e) => {
+  const dice = e.target.closest(".dice");
+  if (dice) dice.parentElement.querySelector("input").value = randPin();
+});
+$("#add-group").elements.pin.value = randPin();
+
+async function saveGroup(id, name, members, pin, order) {
+  const b = writeBatch(db);
+  b.set(doc(db, "groups", id), { name, members, order });
+  b.set(doc(db, "groupPins", id), { pin });
+  await b.commit();
+}
+
+$("#add-group").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target.elements;
+  const name = f.name.value.trim(), pin = f.pin.value.trim();
+  if (!name) return toast("請填組名", "err");
+  if (!/^\d{4}$/.test(pin)) return toast("密碼要是 4 位數字", "err");
+  const id = doc(collection(db, "groups")).id;
+  const order = groups.length ? Math.max(...groups.map((g) => g.order ?? 0)) + 1 : 0;
+  try {
+    await saveGroup(id, name, parseMembers(f.members.value), pin, order);
+    groups.push({ id, name, members: parseMembers(f.members.value), pin, order });
+    e.target.reset(); f.pin.value = randPin();
+    renderGroups(); renderGroupFilter(); toast(`已新增「${name}」`);
+  } catch (err) { toast(errMsg(err), "err"); }
+});
+
+$("#g-list").addEventListener("click", async (e) => {
+  const row = e.target.closest(".g-row"); if (!row) return;
+  const g = groups.find((x) => x.id === row.dataset.id);
+  const val = (n) => row.querySelector(`[name="${n}"]`).value.trim();
+  try {
+    if (e.target.closest("[data-save]")) {
+      const name = val("name"), pin = val("pin");
+      if (!name) return toast("請填組名", "err");
+      if (!/^\d{4}$/.test(pin)) return toast("密碼要是 4 位數字", "err");
+      const members = parseMembers(val("members"));
+      await saveGroup(g.id, name, members, pin, g.order ?? 0);
+      Object.assign(g, { name, members, pin });
+      renderGroups(); renderGroupFilter(); renderRecords(); toast("已儲存");
+    } else if (e.target.closest("[data-remove]")) {
+      const n = records.filter((r) => r.groupId === g.id).length;
+      if (!(await confirmBox(`確定刪除「${g.name}」嗎？${n ? `這組的 ${n} 筆練習紀錄會保留，但學生將無法再進入這組。` : ""}`))) return;
+      const b = writeBatch(db);
+      b.delete(doc(db, "groups", g.id)); b.delete(doc(db, "groupPins", g.id));
+      await b.commit();
+      groups = groups.filter((x) => x.id !== g.id);
+      renderGroups(); renderGroupFilter(); renderRecords(); toast("已刪除組別");
+    } else {
+      const mv = e.target.closest("[data-move]");
+      if (!mv) return;
+      const i = groups.indexOf(g), j = i + Number(mv.dataset.move);
+      if (j < 0 || j >= groups.length) return;
+      [groups[i], groups[j]] = [groups[j], groups[i]];
+      const b = writeBatch(db);
+      groups.forEach((x, k) => { x.order = k; b.update(doc(db, "groups", x.id), { order: k }); });
+      await b.commit();
+      renderGroups(); renderGroupFilter();
+    }
+  } catch (err) { toast(errMsg(err), "err"); }
+});
+</script>
+</body>
+</html>
