@@ -1,17 +1,16 @@
 // ============================================================
 //  機關王練習紀錄 — Firebase 設定檔
-//  1. 把 Firebase 主控台「專案設定 → 你的應用程式」裡的設定貼到下面
-//  2. TEACHER_EMAIL 填你在 Firebase「Authentication」建立的老師帳號
-//     （同一個 Email 也要填進 firestore.rules 第 6 行）
+//  （Firebase 專案：jiguanwang，帳號 ty97069@gmail.com）
+//  TEACHER_EMAIL 要和 firestore.rules 裡的老師 Email 一樣
 // ============================================================
 
 export const firebaseConfig = {
-  apiKey: "請貼上 apiKey",
-  authDomain: "請貼上 authDomain",
-  projectId: "請貼上 projectId",
-  storageBucket: "請貼上 storageBucket",
-  messagingSenderId: "請貼上 messagingSenderId",
-  appId: "請貼上 appId"
+  apiKey: "AIzaSyDECLBcU42avIHQu9F6EFV6p5osfp69VqQ",
+  authDomain: "jiguanwang.firebaseapp.com",
+  projectId: "jiguanwang",
+  storageBucket: "jiguanwang.firebasestorage.app",
+  messagingSenderId: "624753812714",
+  appId: "1:624753812714:web:f9d7282457e12e127f6393"
 };
 
-export const TEACHER_EMAIL = "teacher@example.com";
+export const TEACHER_EMAIL = "kevin0424@nehs.tc.edu.tw";

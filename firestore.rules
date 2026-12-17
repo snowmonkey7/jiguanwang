@@ -4,7 +4,7 @@ service cloud.firestore {
 
     // ★ 改成你的老師帳號 Email（要和 config.js 的 TEACHER_EMAIL 一樣）
     function isTeacher() {
-      return request.auth != null && request.auth.token.email == "teacher@example.com";
+      return request.auth != null && request.auth.token.email == "kevin0424@nehs.tc.edu.tw";
     }
 
     function pinOf(gid) {
