@@ -22,17 +22,19 @@ service cloud.firestore {
         && get(sessionPath()).data.pin == pinOf(gid);
     }
     function isNum(v) { return v is int || v is float; }
+    // 每個欄位都可以是空的（null）；有填就要合理
     function validRecord(d) {
       return d.keys().hasOnly(['groupId','groupName','date','type','buildSec','weight',
-                               'transportMs','delivered','throwScore','createdAt','by'])
+                               'transportMs','delivered','throwScore','photoCount','createdAt','by'])
         && d.groupId is string
-        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && (d.type == 'car' || d.type == 'thrower')
-        && d.buildSec is int && d.buildSec >= 0 && d.buildSec < 60000
-        && isNum(d.weight) && d.weight > 0 && d.weight <= 100000
-        && (d.type != 'car' || (d.transportMs is int && d.transportMs >= 0 && d.transportMs < 600000
-                                && d.delivered is int && d.delivered >= 0 && d.delivered <= 10))
-        && (d.type != 'thrower' || (isNum(d.throwScore) && d.throwScore >= 0));
+        && (d.get('date', null) == null || (d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (d.get('type', null) == null || d.type == 'car' || d.type == 'thrower')
+        && (d.get('buildSec', null) == null || (d.buildSec is int && d.buildSec >= 0 && d.buildSec < 360000))
+        && (d.get('weight', null) == null || (isNum(d.weight) && d.weight > 0 && d.weight <= 100000))
+        && (d.get('transportMs', null) == null || (d.transportMs is int && d.transportMs >= 0 && d.transportMs < 600000))
+        && (d.get('delivered', null) == null || (d.delivered is int && d.delivered >= 0 && d.delivered <= 10))
+        && (d.get('throwScore', null) == null || (isNum(d.throwScore) && d.throwScore >= 0))
+        && (d.get('photoCount', 0) is int && d.get('photoCount', 0) >= 0 && d.get('photoCount', 0) <= 3);
     }
 
     // 組別名稱與選手名單：大家都能看，只有老師能改
@@ -65,6 +67,18 @@ service cloud.firestore {
             && request.resource.data.by == request.auth.uid
             && request.resource.data.createdAt == request.time);
       allow update: if isTeacher() && validRecord(request.resource.data);
+      allow delete: if isTeacher();
+    }
+
+    // 作品照片：學生只能看/新增自己組的，老師可看、可刪
+    match /photos/{pid} {
+      allow read: if isTeacher() || inGroup(resource.data.groupId);
+      allow create: if request.resource.data.keys().hasOnly(['recordId', 'groupId', 'data', 'by', 'createdAt'])
+        && request.resource.data.data is string
+        && request.resource.data.data.size() < 900000
+        && exists(/databases/$(database)/documents/records/$(request.resource.data.recordId))
+        && get(/databases/$(database)/documents/records/$(request.resource.data.recordId)).data.groupId == request.resource.data.groupId
+        && (isTeacher() || (inGroup(request.resource.data.groupId) && request.resource.data.by == request.auth.uid));
       allow delete: if isTeacher();
     }
   }

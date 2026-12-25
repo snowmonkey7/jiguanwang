@@ -57,7 +57,7 @@
         <table>
           <thead><tr>
             <th>日期</th><th>項目</th><th class="num">製作時間</th><th class="num">重量 (g)</th>
-            <th class="num">運完 10 顆時間</th><th class="num">成功運送</th><th class="num">投擲分數</th>
+            <th class="num">運完 10 顆時間</th><th class="num">成功運送</th><th class="num">投擲分數</th><th>照片</th>
           </tr></thead>
           <tbody id="rec-body"></tbody>
         </table>
@@ -72,7 +72,7 @@ import {
   auth, db, signInAnonymously, collection, doc, getDocs, setDoc, addDoc, deleteDoc,
   query, where, serverTimestamp,
   TYPE_LABEL, fmtBuild, fmtTransport, fmtNum, esc, toast, errMsg, sortRecords, sortGroups,
-  mountRecordForm, openModal
+  mountRecordForm, openModal, typePill, isNil, addPhotos, loadPhotos, showGallery
 } from "./lib.js";
 
 const $ = (s) => document.querySelector(s);
@@ -178,19 +178,25 @@ async function enterGroup(g) {
 
   formCtl = mountRecordForm($("#form-host"), {
     submitLabel: "送出紀錄",
-    onSubmit: async (data) => {
+    swKey: g.id,
+    onSubmit: async (data, photos) => {
+      let ref = null;
       try {
         const rec = { ...data, groupId: g.id, groupName: g.name, by: auth.currentUser.uid, createdAt: serverTimestamp() };
-        const ref = await addDoc(collection(db, "records"), rec);
+        ref = await addDoc(collection(db, "records"), rec);
         records.push({ ...rec, id: ref.id, createdAt: Date.now() });
+        await addPhotos(ref.id, g.id, photos.add);
         formCtl.reset();
         renderRecords();
         toast("✅ 已送出紀錄！");
-      } catch (e) { toast(errMsg(e), "err"); }
+      } catch (e) {
+        if (ref) { renderRecords(); formCtl.reset(); toast("紀錄已送出，但有照片沒上傳成功：" + errMsg(e), "err"); }
+        else toast(errMsg(e), "err");
+      }
     }
   });
 
-  $("#rec-body").innerHTML = `<tr><td colspan="7" class="loading">載入中…</td></tr>`;
+  $("#rec-body").innerHTML = `<tr><td colspan="8" class="loading">載入中…</td></tr>`;
   try {
     const snap = await getDocs(query(collection(db, "records"), where("groupId", "==", g.id)));
     records = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -207,10 +213,12 @@ function renderRecords() {
   $("#rec-count").textContent = `共 ${records.length} 筆`;
   const cars = records.filter((r) => r.type === "car");
   const throws = records.filter((r) => r.type === "thrower");
-  const fullCars = cars.filter((r) => r.delivered === 10);
-  const best = fullCars.length ? Math.min(...fullCars.map((r) => r.transportMs)) : null;
-  const maxDel = cars.length ? Math.max(...cars.map((r) => r.delivered)) : null;
-  const maxScore = throws.length ? Math.max(...throws.map((r) => r.throwScore)) : null;
+  const fullT = cars.filter((r) => r.delivered === 10 && !isNil(r.transportMs)).map((r) => r.transportMs);
+  const best = fullT.length ? Math.min(...fullT) : null;
+  const dels = cars.map((r) => r.delivered).filter((v) => !isNil(v));
+  const maxDel = dels.length ? Math.max(...dels) : null;
+  const scores = throws.map((r) => r.throwScore).filter((v) => !isNil(v));
+  const maxScore = scores.length ? Math.max(...scores) : null;
   $("#stats").innerHTML = `
     <div class="stat"><div class="k">🚗 最快運完 10 顆（全部成功）</div><div class="v">${best != null ? fmtTransport(best) : "—"}</div></div>
     <div class="stat"><div class="k">🚗 最多成功運送</div><div class="v">${maxDel != null ? maxDel + " 顆" : "—"}</div></div>
@@ -220,13 +228,14 @@ function renderRecords() {
   $("#rec-body").innerHTML = records.length ? records.map((r) => `
     <tr>
       <td>${esc(r.date)}</td>
-      <td><span class="pill ${r.type}">${TYPE_LABEL[r.type] || ""}</span></td>
+      <td>${typePill(r.type)}</td>
       <td class="num">${fmtBuild(r.buildSec)}</td>
       <td class="num">${fmtNum(r.weight)}</td>
-      <td class="num">${r.type === "car" ? fmtTransport(r.transportMs) : "—"}</td>
-      <td class="num">${r.type === "car" ? r.delivered + " / 10" : "—"}</td>
-      <td class="num">${r.type === "thrower" ? fmtNum(r.throwScore) : "—"}</td>
-    </tr>`).join("") : `<tr><td colspan="7" class="empty">還沒有紀錄，從上面開始填第一筆吧！</td></tr>`;
+      <td class="num">${fmtTransport(r.transportMs)}</td>
+      <td class="num">${isNil(r.delivered) ? "—" : r.delivered + " / 10"}</td>
+      <td class="num">${fmtNum(r.throwScore)}</td>
+      <td>${r.photoCount ? `<button class="ph-link" data-ph="${esc(r.id)}">📷 ${r.photoCount}</button>` : "—"}</td>
+    </tr>`).join("") : `<tr><td colspan="8" class="empty">還沒有紀錄，從上面開始填第一筆吧！</td></tr>`;
   drawChart();
 }
 
@@ -273,6 +282,12 @@ function drawChart() {
   });
 }
 $("#chart-metric").addEventListener("change", drawChart);
+$("#rec-body").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-ph]");
+  if (!b || !current) return;
+  const r = records.find((x) => x.id === b.dataset.ph);
+  showGallery(`${r?.date || ""} 的作品照片`, () => loadPhotos(b.dataset.ph, current.id));
+});
 
 $("#btn-leave").addEventListener("click", async () => {
   try { if (auth.currentUser) await deleteDoc(doc(db, "sessions", auth.currentUser.uid)); } catch {}

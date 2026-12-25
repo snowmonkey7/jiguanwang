@@ -61,7 +61,7 @@
         <table>
           <thead><tr>
             <th>日期</th><th>組別</th><th>項目</th><th class="num">製作時間</th><th class="num">重量 (g)</th>
-            <th class="num">運完 10 顆時間</th><th class="num">成功運送</th><th class="num">投擲分數</th><th></th>
+            <th class="num">運完 10 顆時間</th><th class="num">成功運送</th><th class="num">投擲分數</th><th>照片</th><th></th>
           </tr></thead>
           <tbody id="rec-body"></tbody>
         </table>
@@ -129,7 +129,8 @@ import {
   auth, db, signInWithEmailAndPassword, onAuthStateChanged, signOut, TEACHER_EMAIL,
   collection, doc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch,
   TYPE_LABEL, fmtBuild, fmtTransport, fmtNum, esc, toast, errMsg, sortRecords, sortGroups,
-  mountRecordForm, openModal, confirmBox, tsMillis, pad
+  mountRecordForm, openModal, confirmBox, tsMillis, pad,
+  typePill, isNil, loadPhotos, addPhotos, showGallery, query, where
 } from "./lib.js";
 
 const $ = (s) => document.querySelector(s);
@@ -210,24 +211,31 @@ function renderRecords() {
     <tr>
       <td>${esc(r.date)}</td>
       <td>${esc(gName(r.groupId, r.groupName))}</td>
-      <td><span class="pill ${r.type}">${TYPE_LABEL[r.type] || ""}</span></td>
+      <td>${typePill(r.type)}</td>
       <td class="num">${fmtBuild(r.buildSec)}</td>
       <td class="num">${fmtNum(r.weight)}</td>
-      <td class="num">${r.type === "car" ? fmtTransport(r.transportMs) : "—"}</td>
-      <td class="num">${r.type === "car" ? r.delivered + " / 10" : "—"}</td>
-      <td class="num">${r.type === "thrower" ? fmtNum(r.throwScore) : "—"}</td>
+      <td class="num">${fmtTransport(r.transportMs)}</td>
+      <td class="num">${isNil(r.delivered) ? "—" : r.delivered + " / 10"}</td>
+      <td class="num">${fmtNum(r.throwScore)}</td>
+      <td>${r.photoCount ? `<button class="ph-link" data-ph="${esc(r.id)}">📷 ${r.photoCount}</button>` : "—"}</td>
       <td><button class="btn link" data-edit="${esc(r.id)}">編輯</button><button class="btn link red" data-del="${esc(r.id)}">刪除</button></td>
-    </tr>`).join("") : `<tr><td colspan="9" class="empty">沒有符合條件的紀錄</td></tr>`;
+    </tr>`).join("") : `<tr><td colspan="10" class="empty">沒有符合條件的紀錄</td></tr>`;
 }
 ["#f-group", "#f-type", "#f-from", "#f-to"].forEach((s) => $(s).addEventListener("change", renderRecords));
 
 $("#rec-body").addEventListener("click", async (e) => {
-  const ed = e.target.closest("[data-edit]"), dl = e.target.closest("[data-del]");
+  const ed = e.target.closest("[data-edit]"), dl = e.target.closest("[data-del]"), ph = e.target.closest("[data-ph]");
+  if (ph) {
+    const r = records.find((x) => x.id === ph.dataset.ph);
+    showGallery(`${r.date || ""}「${gName(r.groupId, r.groupName)}」的作品照片`, () => loadPhotos(r.id, r.groupId));
+  }
   if (ed) editRecord(records.find((r) => r.id === ed.dataset.edit));
   if (dl) {
     const r = records.find((x) => x.id === dl.dataset.del);
-    if (!(await confirmBox(`確定刪除 ${r.date}「${gName(r.groupId, r.groupName)}」的${TYPE_LABEL[r.type]}紀錄嗎？刪除後無法復原。`))) return;
+    if (!(await confirmBox(`確定刪除 ${r.date || "（無日期）"}「${gName(r.groupId, r.groupName)}」的${TYPE_LABEL[r.type] || ""}紀錄嗎？這筆的照片也會一起刪除，刪除後無法復原。`))) return;
     try {
+      const ps = await loadPhotos(r.id, r.groupId);
+      for (const p of ps) await deleteDoc(doc(db, "photos", p.id));
       await deleteDoc(doc(db, "records", r.id));
       records = records.filter((x) => x.id !== r.id);
       renderRecords(); toast("已刪除");
@@ -239,14 +247,21 @@ function editRecord(r) {
   openModal(`編輯紀錄｜${gName(r.groupId, r.groupName)}`, (body, close) => {
     const ctl = mountRecordForm(body, {
       initial: r, submitLabel: "儲存修改",
-      onSubmit: async (data) => {
+      loadPhotos: () => loadPhotos(r.id, r.groupId),
+      onSubmit: async (data, photos) => {
         try {
+          for (const id of photos.remove) await deleteDoc(doc(db, "photos", id));
+          await addPhotos(r.id, r.groupId, photos.add);
           await updateDoc(doc(db, "records", r.id), data);
           Object.assign(r, data);
           close(); renderRecords(); toast("已儲存");
         } catch (err) { toast(errMsg(err), "err"); }
       }
     });
+    const tip = document.createElement("p");
+    tip.className = "hint";
+    tip.textContent = "要刪掉沒有實際測試的數據：把那一格清空再按「儲存修改」即可。取消選「車子／投擲器」會一併清掉該項目的欄位。";
+    body.prepend(tip);
   });
 }
 
@@ -254,15 +269,15 @@ function editRecord(r) {
 $("#btn-csv").addEventListener("click", () => {
   const list = filtered();
   if (!list.length) { toast("沒有可匯出的紀錄", "err"); return; }
-  const head = ["日期", "組別", "選手", "項目", "製作時間", "製作時間(秒)", "重量(公克)", "運完10顆時間(分:秒:毫秒)", "運完10顆時間(毫秒)", "成功運送(顆)", "投擲分數", "填寫時間"];
+  const head = ["日期", "組別", "選手", "項目", "製作時間", "製作時間(秒)", "重量(公克)", "運完10顆時間(分:秒:毫秒)", "運完10顆時間(毫秒)", "成功運送(顆)", "投擲分數", "照片張數", "填寫時間"];
   const rows = list.map((r) => {
     const g = groups.find((x) => x.id === r.groupId);
     const ct = new Date(tsMillis(r.createdAt));
     return [
-      r.date, gName(r.groupId, r.groupName), (g?.members || []).join("、"), TYPE_LABEL[r.type],
-      fmtBuild(r.buildSec), r.buildSec, r.weight,
-      r.type === "car" ? fmtTransport(r.transportMs) : "", r.type === "car" ? r.transportMs : "",
-      r.type === "car" ? r.delivered : "", r.type === "thrower" ? r.throwScore : "",
+      r.date || "", gName(r.groupId, r.groupName), (g?.members || []).join("、"), TYPE_LABEL[r.type] || "",
+      isNil(r.buildSec) ? "" : fmtBuild(r.buildSec), r.buildSec ?? "", r.weight ?? "",
+      isNil(r.transportMs) ? "" : fmtTransport(r.transportMs), r.transportMs ?? "",
+      r.delivered ?? "", r.throwScore ?? "", r.photoCount || 0,
       `${ct.getFullYear()}-${pad(ct.getMonth() + 1)}-${pad(ct.getDate())} ${pad(ct.getHours())}:${pad(ct.getMinutes())}`
     ];
   });
@@ -282,7 +297,8 @@ $("#btn-csv").addEventListener("click", () => {
 });
 
 // ---------- 圖表與排行 ----------
-const avg = (a) => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
+const avg = (a) => { a = a.filter((x) => !isNil(x)); return a.length ? a.reduce((s, x) => s + x, 0) / a.length : null; };
+const maxOf = (a) => { a = a.filter((x) => !isNil(x)); return a.length ? Math.max(...a) : null; };
 const rankCell = (i) => `<span class="rank r${i + 1}">${i < 3 ? ["🥇", "🥈", "🥉"][i] : i + 1}</span>`;
 
 function renderStats() {
@@ -290,21 +306,21 @@ function renderStats() {
   // 車子
   const car = ids.map((id) => {
     const rs = records.filter((r) => r.groupId === id && r.type === "car");
-    const full = rs.filter((r) => r.delivered === 10).map((r) => r.transportMs);
+    const full = rs.filter((r) => r.delivered === 10 && !isNil(r.transportMs)).map((r) => r.transportMs);
     const rec = records.find((r) => r.groupId === id);
     return {
       name: gName(id, rec?.groupName), n: rs.length,
       best: full.length ? Math.min(...full) : null,
       avgT: avg(rs.map((r) => r.transportMs)),
-      maxD: rs.length ? Math.max(...rs.map((r) => r.delivered)) : null,
+      maxD: maxOf(rs.map((r) => r.delivered)),
       avgD: avg(rs.map((r) => r.delivered))
     };
   }).filter((x) => x.n).sort((a, b) => (a.best ?? Infinity) - (b.best ?? Infinity) || (b.maxD ?? 0) - (a.maxD ?? 0));
   $("#rank-car").innerHTML = car.length ? car.map((x, i) => `<tr>
     <td>${x.best != null ? rankCell(i) : "—"}</td><td>${esc(x.name)}</td>
     <td class="num">${x.best != null ? fmtTransport(x.best) : "尚未全部成功"}</td>
-    <td class="num">${fmtTransport(Math.round(x.avgT))}</td>
-    <td class="num">${x.maxD} 顆</td><td class="num">${x.avgD.toFixed(1)} 顆</td><td class="num">${x.n}</td></tr>`).join("")
+    <td class="num">${x.avgT == null ? "—" : fmtTransport(Math.round(x.avgT))}</td>
+    <td class="num">${x.maxD == null ? "—" : x.maxD + " 顆"}</td><td class="num">${x.avgD == null ? "—" : x.avgD.toFixed(1) + " 顆"}</td><td class="num">${x.n}</td></tr>`).join("")
     : `<tr><td colspan="7" class="empty">還沒有車子的紀錄</td></tr>`;
 
   // 投擲器
@@ -313,13 +329,13 @@ function renderStats() {
     const rec = records.find((r) => r.groupId === id);
     return {
       name: gName(id, rec?.groupName), n: rs.length,
-      max: rs.length ? Math.max(...rs.map((r) => r.throwScore)) : null,
-      avg: avg(rs.map((r) => r.throwScore)), last: rs[0]?.throwScore
+      max: maxOf(rs.map((r) => r.throwScore)),
+      avg: avg(rs.map((r) => r.throwScore)), last: rs.find((r) => !isNil(r.throwScore))?.throwScore
     };
-  }).filter((x) => x.n).sort((a, b) => b.max - a.max || b.avg - a.avg);
+  }).filter((x) => x.n).sort((a, b) => (b.max ?? -1) - (a.max ?? -1) || (b.avg ?? -1) - (a.avg ?? -1));
   $("#rank-thrower").innerHTML = th.length ? th.map((x, i) => `<tr>
-    <td>${rankCell(i)}</td><td>${esc(x.name)}</td>
-    <td class="num">${x.max}</td><td class="num">${(Math.round(x.avg * 10) / 10)}</td><td class="num">${fmtNum(x.last)}</td><td class="num">${x.n}</td></tr>`).join("")
+    <td>${x.max != null ? rankCell(i) : "—"}</td><td>${esc(x.name)}</td>
+    <td class="num">${fmtNum(x.max)}</td><td class="num">${x.avg == null ? "—" : Math.round(x.avg * 10) / 10}</td><td class="num">${fmtNum(x.last)}</td><td class="num">${x.n}</td></tr>`).join("")
     : `<tr><td colspan="6" class="empty">還沒有投擲器的紀錄</td></tr>`;
 
   drawChart(ids);
